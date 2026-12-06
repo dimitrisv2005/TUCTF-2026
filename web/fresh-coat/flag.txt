@@ -1,1 +1,0 @@
-TUCTF{fr3sh_c04t_s4m3_rust_776abb18}
