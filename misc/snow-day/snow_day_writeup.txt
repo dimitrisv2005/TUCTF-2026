@@ -1,0 +1,127 @@
+================================================================
+TUCTF - "Snow Day"  (interactive / misc-pwn, netcat game)
+Flag: TUCTF{pl0w3d_1n_by_d4wn_d3210776}
+================================================================
+
+--- CHALLENGE ---
+You drive a snow plow (a curses TUI game) and must clear a road to
+County General hospital before dawn. The banner warns: "You can't
+make it on the fuel you start with." The game is served over a raw
+TCP socket and needs an 80x24 terminal:
+
+    socat -,raw,echo=0 tcp:chal.tuctf.com:30009
+    # or:  stty raw -echo; nc chal.tuctf.com 30009; stty sane
+
+Controls: WASD/arrows steer, Space stops, "/" opens the dispatch
+radio, M shows the map, Q quits. The clock only starts once you
+first steer, so you can do all the radio work while parked.
+
+
+--- RECON: the radio ---
+Hint 1 said dispatch knows more commands than you'd think, so I ran
+`help` on the radio. It listed:
+
+    who, status, weather, transfer <unit> <gallons> <yard code>
+
+- who      -> units on shift tonight, e.g.
+              "9 (104 gal), 12 (you, 82 gal), 31 (100 gal)"
+              (your unit number + two others, values vary per game)
+- status   -> your fuel + rough distance to the hospital
+- weather  -> flavour text
+- transfer -> move fuel between units (the interesting one)
+
+Running `transfer` with no args gave a longer hint, but the server
+truncates every radio line at 80 columns, so it was cut off:
+
+    "transfer <unit> <gallons> <yard code>. The code is on the
+     board at th"   <-- clipped
+
+So the transfer needs a "yard code" that lives on a board "at the
+yard".
+
+
+--- FIGURING OUT THE TRANSFER RULES (dead ends) ---
+By poking at `transfer` I mapped out its validation:
+
+1. Self as destination (your own unit number) WITHOUT a valid code
+   -> "No unit by that number tonight. Try who."
+2. Negative gallons
+   -> "Gallons is a whole number, hon."   (positive integers only)
+3. Using the top-bar "Shift" hex (e.g. 31d43e66) as the code
+   -> "That's not what's on the yard board."
+      => the Shift code is NOT the yard code.
+4. Transferring more than you own
+   -> "You've only got 79 gallons, Unit 26."   (balance IS checked)
+5. 2^31 / 2^32 / huge values to force an integer overflow past the
+   balance check
+   -> still "You've only got 79 gallons"  (no overflow; checked
+      with big-int precision)
+
+So: positive integers only, can't exceed your balance, no overflow,
+and you need the real yard code.
+
+
+--- READING THE YARD CODE ---
+The whole map is drawn as coloured half-block (U+2580) pixel-art:
+every cell is the same character, and buildings/streets/signs are
+distinguished only by colour. The "board at the yard" is a sign in
+the top-left (the city yard) drawn in big pixel-letters.
+
+Because it's pixel-art, you just read it off your own colour
+terminal. In my winning run the board read:  FRUK
+(It's a 4-letter code that is different every session.)
+
+Tip: to read it reliably I wrote a small Python client using `pyte`
+to emulate the 80x24 screen and render the colour buffer to a PNG
+(each cell = fg colour on top half, bg colour on bottom half). That
+makes the board letters legible. Simpler is to just look at the
+coloured terminal.
+
+
+--- THE BUG: transfer to YOURSELF ---
+Hint 2: "Read the transfer command closely. Which units can you
+transfer to?"
+
+With a VALID yard code, transferring to your OWN unit number is
+accepted -- and it CREDITS the gallons to you without deducting
+them (dest == source, the amount is added but not subtracted):
+
+    transfer 26 1 FRUK     ->  fuel 79 -> 80   (+1, net gain!)
+
+(A normal transfer to another unit behaves correctly and costs you
+fuel:  transfer 31 1 FRUK  ->  "from Unit 26 to Unit 31", -1.)
+
+The balance check still caps a single transfer at your current
+fuel, so each self-transfer can at most DOUBLE you:
+
+    transfer 26 79  FRUK   -> ~158
+    transfer 26 158 FRUK   -> ~316
+    transfer 26 316 FRUK   -> ...
+
+The tank is capped at 200, so you can't store more than that -- but
+that doesn't matter: you can refuel to full for free, any time,
+anywhere, just by transferring to yourself. Effectively infinite
+fuel.
+
+
+--- FINISHING ---
+1. Top up to 200 with a couple of self-transfers.
+2. Drive south-east toward County General (the red tile), plowing
+   the road.
+3. Whenever fuel runs low, press Space, `transfer <you> <fuel> CODE`
+   a couple of times to refill to 200, then keep going.
+4. The only real limit left is the dawn clock, so head fairly
+   straight and don't wander.
+
+Reaching / clearing the road to the hospital prints the flag:
+
+    TUCTF{pl0w3d_1n_by_d4wn_d3210776}
+
+
+--- TL;DR ---
+help -> transfer needs a "yard code" shown as pixel-art on the yard
+board (NOT the top-bar Shift hex). With the real code you can
+`transfer` to your OWN unit, which adds fuel without subtracting it
+-> refuel to full for free as often as you like -> drive to County
+General before dawn.
+================================================================
