@@ -28,7 +28,7 @@ Each challenge lives in its own folder with the full write-up (`README.md`) and 
 | The Wheels on the (CAN)Bus | `TUCTF{th3_wh33l5_g0_r0und_and_r0und}` | [link](car/wheels-on-the-canbus/) |
 | You Wouldn't Download a Car | `TUCTF{d0nt_p1r4t3_v3h1cl35}` | [link](car/you-wouldnt-download-a-car/) |
 
-## binrev
+## reverse-engineering
 
 | Challenge | Flag | Write-up |
 |---|---|---|
